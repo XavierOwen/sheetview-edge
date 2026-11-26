@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir public
           cp viewer.html public/index.html
-          cp viewer.css viewer.js report.js workbook-worker.js csv-reader.js splitter.js csv-split-worker.js public/
+          cp viewer.css viewer.js report.js report-stats.js workbook-worker.js csv-reader.js splitter.js csv-split-worker.js public/
           cp -R vendor public/
       - uses: actions/upload-pages-artifact@v5
         with:

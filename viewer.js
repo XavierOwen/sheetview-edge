@@ -1,4 +1,4 @@
-import { renderReport, getReportPrint } from './report.js';
+import { renderReport, getReportPrint, cleanupReport } from './report.js';
 import { openCsvSplit } from './splitter.js';
 
 const $ = id => document.getElementById(id);
@@ -132,8 +132,7 @@ function updateButtons() {
 
 function clearReport() {
   const output = $('report-output');
-  const plot = output.querySelector('.report-plot');
-  if (plot) window.Plotly?.purge(plot);
+  cleanupReport(output);
   output.replaceChildren();
   output.hidden = true;
   $('report-pdf').hidden = true;
