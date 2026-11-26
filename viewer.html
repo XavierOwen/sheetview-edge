@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sheetview · 离线表格查看器</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="viewer.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Sheetview 首页"><span class="brand-mark" aria-hidden="true">▦</span><span>Sheetview</span></a>
+    <span class="offline"><span aria-hidden="true"></span>本地处理 · 离线可用</span>
+    <label class="theme-control" for="theme"><span>外观</span><select id="theme" aria-label="选择外观"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+  </header>
+
+  <main class="shell">
+    <section id="drop-zone" class="drop-zone" aria-labelledby="welcome-title">
+      <div class="drop-icon" aria-hidden="true">↥</div>
+      <h1 id="welcome-title">把表格放到这里</h1>
+      <p>查看、转换和分析数据，文件始终留在这台设备上。</p>
+      <button id="choose-file" class="button button-primary" type="button">选择文件</button>
+      <input id="file" type="file" hidden accept=".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+      <p class="format-hint">支持 XLS、XLSX 和 CSV</p>
+    </section>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="workspace" class="workspace" hidden aria-label="表格工作区">
+      <div class="file-bar">
+        <div class="file-name"><span class="file-symbol" aria-hidden="true">▤</span><div><strong id="filename">表格</strong><small id="filemeta"></small></div></div>
+        <button id="replace-file" class="button button-subtle" type="button">打开其他文件</button>
+      </div>
+
+      <div class="toolbar">
+        <label class="control-label" for="sheet">工作表</label>
+        <select id="sheet" aria-label="工作表"></select>
+        <label class="header-option"><input id="first-header" type="checkbox" checked>首行为标题</label>
+        <div class="toolbar-spacer"></div>
+        <div id="csv-options" class="csv-options" hidden>
+          <label for="encoding">编码</label><select id="encoding" aria-label="CSV 编码"><option value="auto">自动</option><option value="utf-8">UTF-8</option><option value="gb18030">GB18030</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option></select>
+          <label for="delimiter">分隔符</label><select id="delimiter" aria-label="CSV 分隔符"><option value="auto">自动</option><option value="comma">逗号</option><option value="semicolon">分号</option><option value="tab">制表符</option></select>
+        </div>
+        <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索表格" aria-label="搜索表格"></label>
+      </div>
+
+      <div class="table-frame" role="region" aria-label="表格数据" tabindex="0">
+        <table id="table"><thead></thead><tbody></tbody></table>
+      </div>
+      <div class="table-footer"><span id="info" role="status" aria-live="polite"></span><div class="pagination"><button id="prev" class="icon-button" type="button" aria-label="上一页">←</button><span id="page-info"></span><button id="next" class="icon-button" type="button" aria-label="下一页">→</button></div></div>
+
+      <div class="bottom-tools">
+        <div class="convert-tools"><span class="tool-title">转换为</span><label class="visually-hidden" for="format">导出格式</label><select id="format"><option value="xlsx">XLSX 工作簿</option><option value="xls">XLS 工作簿</option><option value="csv">CSV 文本</option></select><button id="convert" class="button button-subtle" type="button">下载</button></div>
+        <div class="export-tools"><button id="report" class="button button-primary" type="button">生成分析报告</button><button id="table-pdf" class="button button-subtle" type="button">导出表格 PDF</button></div>
+      </div>
+
+      <section id="report-output" class="report-output" hidden aria-label="数据分析报告" aria-live="polite"></section>
+      <div class="report-export"><button id="report-pdf" class="button button-subtle" type="button" hidden>导出报告 PDF</button></div>
+    </section>
+  </main>
+  <section id="print-view" class="print-view" hidden aria-label="打印内容"></section>
+</body>
+</html>

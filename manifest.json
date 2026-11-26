@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "离线表格",
+  "version": "0.2.0",
+  "description": "在 Edge 中离线查看、转换和分析 XLS、XLSX、CSV，导出 PDF。",
+  "action": { "default_title": "打开离线表格" },
+  "background": { "service_worker": "background.js" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self'; base-uri 'none'; form-action 'none';"
+  }
+}
