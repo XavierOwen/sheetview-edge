@@ -1,4 +1,5 @@
 import { renderReport, getReportPrint } from './report.js';
+import { openCsvSplit } from './splitter.js';
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 80;
@@ -21,6 +22,7 @@ let searchAllowed = false;
 let queryQueued = false;
 let searchTimer;
 let source;
+let activeFile;
 let preview;
 let result = { count: 0, rows: [] };
 let page = 0;
@@ -39,11 +41,11 @@ function node(tag, text) {
 function callWorker(action, payload) {
   if (!worker) {
     worker = new Worker('workbook-worker.js');
-    worker.onmessage = ({ data: { id, result, error } }) => {
+    worker.onmessage = ({ data: { id, result, error, code } }) => {
       const request = requestQueue.get(id);
       requestQueue.delete(id);
       if (!request) return;
-      if (error) request.reject(Error(error));
+      if (error) request.reject(Object.assign(Error(error), { code }));
       else request.resolve(result);
     };
     worker.onerror = () => {
@@ -104,7 +106,7 @@ async function run(message, task, allowSearch = false) {
 }
 
 const controls = [
-  'file', 'choose-file', 'replace-file', 'sheet', 'encoding', 'delimiter', 'first-header', 'csv-retry',
+  'file', 'choose-file', 'replace-file', 'split-csv', 'split-current', 'sheet', 'encoding', 'delimiter', 'first-header', 'csv-retry',
   'filter-column', 'filter-kind', 'filter-value', 'filter-from', 'filter-to', 'filter-add',
   'quality-column', 'csv-type-column', 'csv-type', 'format', 'export-scope',
 ];
@@ -153,10 +155,17 @@ function loadFile(file, retry = false) {
     try {
       loaded = await callWorker('open', { source: file, encoding, delimiter });
     } catch (error) {
-      if (isCsv) $('csv-retry').hidden = !retryFile;
+      if (isCsv && error.code === 'CSV_VIEW_LIMIT') {
+        $('csv-retry').hidden = true;
+        $('csv-options').hidden = !source?.csv;
+        openCsvSplit(file ?? activeFile, { encoding, delimiter, reason: error.message });
+      } else if (isCsv) {
+        $('csv-retry').hidden = !retryFile;
+      }
       throw error;
     }
     source = loaded;
+    activeFile = file ?? activeFile;
     $('csv-retry').hidden = true;
     $('csv-options').hidden = !source.csv;
     $('csv-types').hidden = !source.csv;
@@ -564,6 +573,14 @@ theme.addEventListener('change', () => {
 });
 $('choose-file').addEventListener('click', () => $('file').click());
 $('replace-file').addEventListener('click', () => $('file').click());
+$('split-csv').addEventListener('click', () => openCsvSplit());
+$('split-current').addEventListener('click', () => {
+  openCsvSplit(source.csv ? activeFile : null, {
+    encoding: source.csv && source.encoding ? source.encoding : 'auto',
+    delimiter: ({ ',': 'comma', ';': 'semicolon', '\t': 'tab' })[source.delimiter] || 'auto',
+    hasHeader: firstHeader(),
+  });
+});
 let retryFile;
 $('file').addEventListener('change', event => {
   const file = event.target.files[0];
@@ -584,7 +601,7 @@ document.addEventListener('dragleave', event => {
 document.addEventListener('drop', event => {
   event.preventDefault();
   document.body.classList.remove('drag-active');
-  if (!working && event.dataTransfer.files.length) {
+  if (!working && !$('split-dialog').open && event.dataTransfer.files.length) {
     retryFile = event.dataTransfer.files[0];
     loadFile(retryFile);
   }

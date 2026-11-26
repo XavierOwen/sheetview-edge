@@ -415,6 +415,6 @@ self.onmessage = async ({ data: { id, action, payload = {} } }) => {
                 : (() => { throw Error('未知的工作簿操作。'); })();
     self.postMessage({ id, result }, result?.bytes instanceof ArrayBuffer ? [result.bytes] : []);
   } catch (error) {
-    self.postMessage({ id, error: error.message || String(error) });
+    self.postMessage({ id, error: error.message || String(error), code: error.code });
   }
 };

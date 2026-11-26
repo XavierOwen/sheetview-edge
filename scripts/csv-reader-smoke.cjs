@@ -64,6 +64,30 @@ async function run() {
   assert.equal(fallback.rows[1][1], '中');
   await assert.rejects(() => context.readCsv(gbFile, { encoding: 'utf-8' }), /编码与文件内容不匹配/);
 
+  const streamed = [];
+  const progress = [];
+  const scan = await context.scanCsv(new Blob([new TextEncoder().encode('a,b\n1,2\n3,4\n')]), {
+    maxBytes: 1024,
+    batchRows: 1,
+    async onBatch(rows, metadata) {
+      await Promise.resolve(); // async consumer confirms scanner awaits backpressure
+      streamed.push(...JSON.parse(JSON.stringify(rows)));
+      assert.equal(metadata.encoding, 'utf-8');
+      assert.equal(metadata.delimiter, ',');
+      assert.ok(metadata.readBytes > 0);
+    },
+    onProgress(value) { progress.push(value.rows); },
+  });
+  assert.deepEqual(streamed, [['a', 'b'], ['1', '2'], ['3', '4']]);
+  assert.equal(scan.rows, 3);
+  assert.equal(scan.width, 2);
+  assert.ok(progress.length > 0);
+
+  const emitted = [];
+  await context.scanCsv(gbFile, { maxBytes: gbFile.size, onBatch(rows) { emitted.push(...rows); } });
+  assert.equal(emitted[1][1], '中'); // auto fallback completes before any batch is delivered
+  await assert.rejects(() => context.scanCsv(new Blob(['too large']), { maxBytes: 2 }), /上限/);
+
   console.log('CSV streaming, delimiter detection, quoting, multiline fields, UTF encodings, and chunk boundaries passed.');
 }
 

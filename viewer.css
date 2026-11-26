@@ -192,3 +192,14 @@ dialog h2 { margin: 0; font-size: 18px; }
   #print-view[data-kind="table"] table { table-layout: fixed; }
   #print-view[data-kind="table"] th:first-child { width: 16mm; }
 }
+
+.file-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.split-source { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-block: 12px; }
+.split-source strong { overflow-wrap: anywhere; }
+.split-options { margin: 12px 0; padding: 8px 12px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.split-options > label { display: flex; gap: 5px; align-items: baseline; margin-top: 5px; }
+#split-dialog summary { cursor: pointer; color: var(--muted); }
+#split-progress { width: 100%; margin-top: 10px; accent-color: var(--accent); }
+#split-status { min-height: 1.5em; overflow-wrap: anywhere; }
+#split-status[data-state="done"] { color: var(--accent-strong); font-weight: 650; }
+#split-status[data-state="error"] { font-weight: 650; }
