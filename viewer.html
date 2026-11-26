@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <title>Sheetview · 离线表格查看器</title>
   <link rel="stylesheet" href="viewer.css">
@@ -11,7 +12,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Sheetview 首页"><span class="brand-mark" aria-hidden="true">▦</span><span>Sheetview</span></a>
-    <span class="offline"><span aria-hidden="true"></span>本地处理 · 离线可用</span>
+    <span class="offline"><span aria-hidden="true"></span>本地处理 · 文件不上传</span>
     <label class="theme-control" for="theme"><span>外观</span><select id="theme" aria-label="选择外观"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
   </header>
 

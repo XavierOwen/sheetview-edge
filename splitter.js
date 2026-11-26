@@ -91,7 +91,7 @@ async function startSplit(event) {
   const file = sourceFile;
   if (phase !== 'idle' || !file || fileError(file) || !$('split-target').validity.valid) return;
   if (typeof window.showDirectoryPicker !== 'function') {
-    showStatus('当前 Edge 不支持选择可写目录，请在支持本地文件访问的桌面版 Edge 中打开。', 'error');
+    showStatus('当前浏览器无法选择可写目录，请使用支持本地文件访问的桌面版 Edge 或 Chrome。', 'error');
     return;
   }
 
