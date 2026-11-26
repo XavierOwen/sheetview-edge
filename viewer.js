@@ -39,6 +39,7 @@ function node(tag, text) {
 }
 
 function callWorker(action, payload) {
+  // 用请求 ID 找到对应的 Promise，让不同操作共用一个 Worker。
   if (!worker) {
     worker = new Worker('workbook-worker.js');
     worker.onmessage = ({ data: { id, result, error, code } }) => {
@@ -226,6 +227,7 @@ async function queryFirstPage() {
     const next = await callWorker('query', {
       name: displayedSheet(), firstHeader: firstHeader(), search, filters, sort, types, pageSize: PAGE_SIZE,
     });
+    // 等待查询时用户仍可输入，过时的搜索结果无需渲染。
     if (search !== searchText()) return;
     result = next;
     page = 0;

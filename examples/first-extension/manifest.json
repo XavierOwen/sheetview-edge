@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "我的离线 CSV 查看器",
+  "version": "1.0.0",
+  "action": { "default_title": "打开 CSV 查看器" },
+  "background": { "service_worker": "background.js" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; worker-src 'self'"
+  }
+}

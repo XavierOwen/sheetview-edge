@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>我的 CSV 查看器</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script src="viewer.js" defer></script>
+</head>
+<body>
+  <h1>我的 CSV 查看器</h1>
+  <p><label>选择 CSV <input id="file" type="file" accept=".csv,text/csv"></label></p>
+  <p><label>搜索 <input id="search" type="search" disabled></label></p>
+  <p id="status" role="status">请选择样表。</p>
+  <table>
+    <caption>CSV 数据</caption>
+    <thead></thead>
+    <tbody></tbody>
+  </table>
+</body>
+</html>

@@ -6,6 +6,7 @@ import {
 const MAX_POINTS = 5000;
 const fmt = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 5 }).format(value) : '—';
 const safeText = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+// 散点图限制绘制点数，统计函数仍接收全部有效数据。
 const sampled = rows => rows.length <= MAX_POINTS ? rows : Array.from({ length: MAX_POINTS }, (_, i) => rows[Math.floor(i * (rows.length - 1) / (MAX_POINTS - 1))]);
 const axis = title => ({ title: { text: safeText(title), standoff: 12 }, automargin: true });
 const plotConfig = { responsive: true, displaylogo: false, scrollZoom: true };

@@ -256,6 +256,7 @@ function queryRows({ name, firstHeader = true, search = '', filters = [], sort, 
     });
   }
 
+  // 保留完整匹配行的索引供分页、体检和导出复用，页面只接收所需数据。
   matchedRows = rows;
   matchCount = rows.length;
   matchedTypes = { ...types };
@@ -413,6 +414,7 @@ self.onmessage = async ({ data: { id, action, payload = {} } }) => {
             : action === 'report' ? report(payload)
               : action === 'export' ? buildExport(payload)
                 : (() => { throw Error('未知的工作簿操作。'); })();
+    // 转移导出缓冲区的所有权，避免把大文件再复制一份给页面。
     self.postMessage({ id, result }, result?.bytes instanceof ArrayBuffer ? [result.bytes] : []);
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error), code: error.code });

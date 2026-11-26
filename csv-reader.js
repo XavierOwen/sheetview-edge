@@ -93,6 +93,7 @@ async function scanCsv(file, { encoding = 'auto', delimiter = 'auto', maxBytes =
   const decoder = new TextDecoder(selectedEncoding, { fatal: true });
   let batch = [], row = [], parts = [], fieldLength = 0, recordChars = 0;
   let totalFields = 0, rowCount = 0, width = 0;
+  // 一个带引号的字段或 CRLF 可能跨过读取边界，解析状态跟着整份文件走。
   let inQuotes = false, quoteClosed = false, quotePending = false, skipLF = false, endedOnRecordSeparator = false;
   let readBytesCount = 0;
   function addPart(value) {
@@ -108,6 +109,7 @@ async function scanCsv(file, { encoding = 'auto', delimiter = 'auto', maxBytes =
   async function flush() {
     if (!batch.length) return;
     const output = batch; batch = [];
+    // 等调用者处理完当前批次再读取，拆分写盘时不会积压记录。
     await onBatch(output, { encoding: selectedEncoding, delimiter: fieldDelimiter, readBytes: readBytesCount });
   }
   function finishRow() {
