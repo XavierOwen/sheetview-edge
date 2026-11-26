@@ -1,39 +1,48 @@
 # Sheetview · 离线表格查看器
 
-Sheetview 是面向 Windows 和 macOS 上 Microsoft Edge 的表格扩展。拖入 XLS、XLSX 或 CSV，就能预览、转换格式，或勾选数据列生成分析报告。
+在 Microsoft Edge 中打开 XLS、XLSX 和 CSV，按列筛选、查看数据质量、生成图表，再把当前结果转成数据文件或 PDF。解析、统计和绘图都在本机完成。
 
 [下载最新安装包](https://github.com/XavierOwen/sheetview-edge/releases/latest) · [个人网站项目页](https://xavierowen.github.io/projects/sheetview/)
 
-## 安装和使用
+## 断网安装
 
-1. 下载发行页里的 `sheetview-edge-版本号.zip`，解压到准备长期存放的位置。断网电脑可以用本地介质拷贝安装包。
-2. 在 Edge 地址栏打开 `edge://extensions`，开启「开发人员模式」。
+1. 下载发行页里的 `sheetview-edge-版本号.zip`，解压后将文件夹放在长期存放的位置。也可以把 ZIP 拷到断网电脑后再解压。
+2. 在 Windows 或 macOS 上的 Edge 打开 `edge://extensions`，开启「开发人员模式」。
 3. 点击「加载解压缩的扩展」，选中包含 `manifest.json` 的文件夹。
-4. 从 Edge 扩展菜单打开「离线表格」，拖入文件或点击「选择文件」。
+4. 从 Edge 扩展菜单点击「离线表格」，拖入文件或点击「选择文件」。
 
-查看区支持切换工作表、搜索、按表头排序、分页和明暗主题。勾选一到三列，再点击「分析所选列」，即可查看描述统计和适合字段类型的图表。数值列可看直方图、散点图和残差图，类别列可看频数，日期配合数值可看走势，三列数值可看可旋转的 3D 散点图。导出表格或报告时，在打印对话框选择「另存为 PDF」。
+安装包包含全部运行资源。扩展没有网站访问权限，内容安全策略禁止运行时网络连接。关闭标签页后需要重新打开原文件。
 
-解析和作图所需的库都在安装包里。扩展不请求网站权限，内容安全策略禁止网络连接。文件由当前标签页和本地 Web Worker 处理，关闭标签页后需要重新打开原文件。
+## 处理一批记录
 
-## 数据范围
+1. 在「按列筛选」添加条件。例如日期在某天且重量为空。多个条件同时生效。搜索框还可以在这些结果里继续找编号。
+2. 在「列体检」选一列，查看缺失、不同值和重复值所在行的数量。点计数按钮就能把表格缩小到相应记录。
+3. 勾选一至三列生成报告。报告会写明筛选条件和数据行数。可按字段类型查看分布、频数、走势、残差图和 3D 散点图。
+4. 转换时选择「当前结果」或「原始数据」。前者按当前顺序导出全部匹配行，另附启用的标题行。后者按源数据导出。XLS、XLSX 默认保留原工作簿结构，CSV 一次导出一张表。
+5. 「导出表格 PDF」可以指定匹配结果中的起止行和列范围，也可使用已勾选的列。表格用横版，分析报告用竖版。在 Edge 打印预览中选「另存为 PDF」。
 
-- 查看和分析使用预览范围。超过上限时，页面会显示实际预览的行列数。预览最多 100,000 行、160 列及 350,000 个单元格，以先达到的限制为准。超过 64 MiB 的输入文件需先拆分。
-- 大图表使用有标记的抽样或类别上限。报告的描述统计以当前筛选结果为准，数据范围会写入报告。
-- 转换使用源工作簿。XLS 和 XLSX 导出各表的单元格值及数字格式，公式使用文件里已保存的结果。CSV 一次导出当前工作表，导入时保留前导零等文本，导出时对疑似公式的文本加前置单引号。
-- 表格 PDF 默认导出筛选结果的前 500 行和前 12 列，勾选列时只打印所选列。需要整表时请选择表格格式。旧版 XLS 有 65,536 行和 256 列的上限。
+## 格式和数据范围
+
+- CSV 默认按文本保留原值，包括前导零。可手动选择 UTF-8、GB18030、UTF-16 和分隔符，也可逐列指定文本或数值。能安全转换的数值用于分析并以数值写入 XLS/XLSX。需要在 Excel 中原样显示编号时，可导出 XLSX 并保留该列的文本类型。
+- CSV 分块读取并搜索整份文件，最多 128 MiB、100 万行、1,024 列及 500 万个字段，以先达到的限制为准。界面显示前 160 列。导出超大或特别稀疏的表时，程序会提示格式和单元格上限。
+- Excel 工作簿保留有界预览。页面会提示纳入搜索和筛选的行列范围。「原始数据」转换仍使用源工作簿。公式以文件里已保存的值导出，XLS 和 XLSX 另保留数字格式。CSV 导出会用前置单引号保护疑似公式的文本。
+- 报告最多处理 100,000 条匹配数据。更大的结果可以先加筛选。大图表抽样时会标注范围，描述统计仍使用报告所列的全部数据。
+- 单份表格 PDF 最多 2,000 行、24 列、20,000 个单元格。预览会显示本次实际打印的行列范围。
 
 ## 本地开发
 
-扩展可直接加载源码目录，无需构建。使用 Node.js 运行冒烟检查。
+扩展可直接加载源码目录。Node.js 只用于测试，建议 24 或更新版本。
 
 ```sh
+node scripts/csv-reader-smoke.cjs
 node scripts/smoke.cjs
+node scripts/edge-smoke.cjs
 ```
 
-`viewer.js` 负责交互，`workbook-worker.js` 在后台解析和转换，`report.js` 生成统计和图表。打开查看器时只加载界面代码，打开文件后才启动解析，首次生成报告时才加载绘图库。表格按页渲染，搜索输入短暂停顿后再刷新。
+浏览器冒烟测试使用独立 Edge 配置和合成数据，在打开查看器前启用离线模式。可用 `EDGE_PATH` 指定 Edge 可执行文件。
 
-`vendor/` 内含 SheetJS CE 0.20.3 和 Plotly.js 3.3.1 strict 版，随附各自的许可证。
+`viewer.js` 管理界面，`workbook-worker.js` 持有筛选结果并负责分页、体检和转换，`csv-reader.js` 按 1 MiB 分块读取 CSV。首次生成报告才加载 Plotly。`vendor/` 包含 SheetJS CE 0.20.3 和 Plotly.js 3.3.1 strict 版及各自许可证。
 
 ## English
 
-Sheetview is an offline Microsoft Edge extension for viewing and converting XLS, XLSX, and CSV files. Select up to three columns for charts and descriptive statistics, then save a table or report as a PDF. Download the release ZIP, extract it, and load its folder as an unpacked extension in Edge. All runtime dependencies are included.
+Sheetview is an offline Microsoft Edge extension for XLS, XLSX and CSV. It provides column filters, data quality counts, chart reports, filtered exports and range-based PDF printing. Download the release ZIP, extract it, and load the folder as an unpacked extension. All runtime dependencies are included.

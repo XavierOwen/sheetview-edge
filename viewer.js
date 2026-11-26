@@ -2,21 +2,32 @@ import { renderReport, getReportPrint } from './report.js';
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 80;
-const PRINT_ROWS = 500;
-const PRINT_COLUMNS = 12;
-const collator = new Intl.Collator('zh-CN', { numeric: true });
+const PRINT_ROWS = 2000;
+const PRINT_COLUMNS = 24;
+const FILTER_LABELS = {
+  equals: '等于', contains: '包含', empty: '为空', 'not-empty': '有值',
+  number: '数值区间', date: '日期范围', duplicate: '重复值', unique: '只出现一次',
+};
 const requestQueue = new Map();
+const num = value => value.toLocaleString();
+const firstHeader = () => $('first-header').checked;
+const displayedSheet = () => $('sheet').value;
+const searchText = () => $('search').value.trim();
 
 let worker;
 let requestId = 0;
 let working = false;
+let searchAllowed = false;
+let queryQueued = false;
+let searchTimer;
 let source;
 let preview;
-let view = [];
+let result = { count: 0, rows: [] };
 let page = 0;
 let sort;
 let chosen = new Set();
-let searchTimer;
+let filters = [];
+let types = {};
 let plotlyLoad;
 
 function node(tag, text) {
@@ -31,6 +42,7 @@ function callWorker(action, payload) {
     worker.onmessage = ({ data: { id, result, error } }) => {
       const request = requestQueue.get(id);
       requestQueue.delete(id);
+      if (!request) return;
       if (error) request.reject(Error(error));
       else request.resolve(result);
     };
@@ -57,6 +69,7 @@ function loadPlotly() {
       script.onload = resolve;
       script.onerror = () => {
         plotlyLoad = null;
+        script.remove();
         reject(Error('图表组件加载失败，请重新打开报告。'));
       };
       document.head.append(script);
@@ -70,9 +83,10 @@ function showStatus(text, error = false) {
   $('status').dataset.state = error ? 'error' : 'normal';
 }
 
-async function run(message, task) {
+async function run(message, task, allowSearch = false) {
   if (working) return;
   working = true;
+  searchAllowed = allowSearch;
   $('workspace').setAttribute('aria-busy', 'true');
   updateButtons();
   showStatus(message);
@@ -82,21 +96,36 @@ async function run(message, task) {
     showStatus(error.message || String(error), true);
   } finally {
     working = false;
+    searchAllowed = false;
     $('workspace').setAttribute('aria-busy', 'false');
     updateButtons();
+    if (queryQueued) refreshQuery();
   }
 }
 
+const controls = [
+  'file', 'choose-file', 'replace-file', 'sheet', 'encoding', 'delimiter', 'first-header', 'csv-retry',
+  'filter-column', 'filter-kind', 'filter-value', 'filter-from', 'filter-to', 'filter-add',
+  'quality-column', 'csv-type-column', 'csv-type', 'format', 'export-scope',
+];
+
 function updateButtons() {
-  const searching = searchTimer != null;
-  $('prev').disabled = searching || page === 0;
-  $('next').disabled = searching || (page + 1) * PAGE_SIZE >= view.length;
-  $('report').disabled = working || searching || !view.length || !chosen.size;
+  const pending = working || searchTimer != null || queryQueued;
+  $('prev').disabled = pending || page === 0;
+  $('next').disabled = pending || (page + 1) * PAGE_SIZE >= result.count;
+  $('report').disabled = pending || !result.count || !chosen.size;
   $('report').textContent = chosen.size ? '分析所选列（' + chosen.size + '）' : '分析所选列';
-  $('convert').disabled = working || !source;
-  $('table-pdf').disabled = working || searching || !view.length;
-  $('report-pdf').disabled = working;
-  for (const id of ['file', 'choose-file', 'replace-file', 'sheet', 'encoding', 'delimiter', 'first-header', 'search']) $(id).disabled = working;
+  $('convert').disabled = pending || !source || ($('export-scope').value === 'matched' && !result.count);
+  $('quality-refresh').disabled = pending || !preview?.columns.length;
+  $('table-pdf').disabled = pending || !result.count;
+  $('report-pdf').disabled = pending;
+  $('search').disabled = working && !searchAllowed;
+  for (const id of controls) $(id).disabled = working;
+  for (const button of $('filter-list').querySelectorAll('button')) button.disabled = pending;
+  for (const button of $('quality-summary').querySelectorAll('button[data-show]')) {
+    button.disabled = pending || Number(button.dataset.show) === 0;
+  }
+  for (const button of $('table').querySelectorAll('thead button, thead input')) button.disabled = working;
 }
 
 function clearReport() {
@@ -108,71 +137,120 @@ function clearReport() {
   $('report-pdf').hidden = true;
 }
 
-function loadFile(file) {
-  run(file?.size > 12 * 1024 * 1024 ? '正在读取大文件，请稍候…' : '正在读取文件…', async () => {
-    const encoding = file ? 'auto' : $('encoding').value;
-    const delimiter = file ? 'auto' : $('delimiter').value;
-    const loaded = await callWorker('open', { source: file, encoding, delimiter });
+function loadFile(file, retry = false) {
+  const message = file?.size > 12 * 1024 * 1024 ? '正在读取大文件，请稍候…' : '正在读取文件…';
+  run(message, async () => {
+    if (file && !retry) {
+      $('encoding').value = 'auto';
+      $('delimiter').value = 'auto';
+      $('csv-retry').hidden = true;
+    }
+    const isCsv = /\.csv$/i.test(file?.name ?? source?.name ?? '');
+    const encoding = isCsv ? $('encoding').value : 'auto';
+    const delimiter = isCsv ? $('delimiter').value : 'auto';
+    if (isCsv) $('csv-options').hidden = false;
+    let loaded;
+    try {
+      loaded = await callWorker('open', { source: file, encoding, delimiter });
+    } catch (error) {
+      if (isCsv) $('csv-retry').hidden = !retryFile;
+      throw error;
+    }
     source = loaded;
-    $('encoding').value = encoding;
-    $('delimiter').value = delimiter;
+    $('csv-retry').hidden = true;
     $('csv-options').hidden = !source.csv;
+    $('csv-types').hidden = !source.csv;
     $('sheet').replaceChildren(...source.sheets.map(name => new Option(name, name)));
     $('filename').textContent = source.name;
-    $('filemeta').textContent = (source.size / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 }) +
-      ' KiB · ' + source.sheets.length + ' 张工作表';
+    const fileSize = num(Math.round(source.size / 1024));
+    $('filemeta').textContent = fileSize + ' KiB · ' + source.sheets.length + ' 张工作表' +
+      (source.encoding ? ' · ' + source.encoding.toUpperCase() : '');
     $('workspace').hidden = false;
     $('drop-zone').hidden = true;
-    setPreview(source.preview);
+    await setPreview(source.preview);
     delete source.preview;
   });
 }
 
-function setPreview(data) {
+async function setPreview(data) {
   preview = data;
-  page = 0;
   sort = null;
   chosen = new Set();
+  filters = [];
+  types = {};
   $('search').value = '';
-  clearReport();
-  showStatus('');
-  updateView();
+  $('export-scope').value = 'source';
+  configureColumns(false);
+  await queryFirstPage();
 }
 
 function heading(index) {
-  const letter = preview.columns[index];
-  return ($('first-header').checked && preview.rows[0]?.[index]?.[1]) || '列 ' + letter;
+  return (firstHeader() && preview.header[index]?.[1]) || '列 ' + preview.columns[index];
+}
+
+function columnLabel(index) {
+  return preview.columns[index] + ' · ' + heading(index);
+}
+
+function configureColumns(preserve) {
+  for (const id of ['filter-column', 'quality-column', 'csv-type-column', 'pdf-col-from', 'pdf-col-to']) {
+    const select = $(id);
+    const previous = select.value;
+    select.replaceChildren(...preview.columns.map((_, index) => new Option(columnLabel(index), index)));
+    if (preserve && previous !== '' && Number(previous) < preview.columns.length) select.value = previous;
+  }
+  $('csv-type').value = types[$('csv-type-column').value] || '';
+  renderFilters();
 }
 
 function dataTotal() {
-  return Math.max(0, preview.totalRows - Number($('first-header').checked && preview.totalRows > 0));
+  return Math.max(0, preview.totalRows - Number(firstHeader() && preview.totalRows > 0));
 }
 
-function updateView() {
+async function queryFirstPage() {
   clearTimeout(searchTimer);
   searchTimer = null;
-  if (!preview) return;
-  const first = Number($('first-header').checked && preview.rows.length > 0);
-  const query = $('search').value.trim().toLowerCase();
-  view = [];
-  for (let index = first; index < preview.rows.length; index++) {
-    if (!query || preview.rows[index].some(cell => cell?.[1].toLowerCase().includes(query))) view.push(index);
-  }
-  if (sort) {
-    const { column, direction } = sort;
-    view.sort((left, right) => {
-      const a = preview.rows[left][column]?.[0];
-      const b = preview.rows[right][column]?.[0];
-      if (a == null || a === '') return b == null || b === '' ? 0 : 1;
-      if (b == null || b === '') return -1;
-      if ((typeof a === 'number' && typeof b === 'number') || (a instanceof Date && b instanceof Date)) {
-        return direction * (a - b);
-      }
-      return direction * collator.compare(String(a), String(b));
+  queryQueued = false;
+  const search = searchText();
+  clearReport();
+  $('quality-summary').replaceChildren();
+  try {
+    const next = await callWorker('query', {
+      name: displayedSheet(), firstHeader: firstHeader(), search, filters, sort, types, pageSize: PAGE_SIZE,
     });
+    if (search !== searchText()) return;
+    result = next;
+    page = 0;
+    $('export-scope').value = search || filters.length ? 'matched' : 'source';
+    drawTable();
+    showStatus('');
+  } catch (error) {
+    result = { count: 0, rows: [] };
+    page = 0;
+    drawTable();
+    throw error;
   }
-  page = 0;
-  drawTable();
+}
+
+function refreshQuery(focus) {
+  if (!preview) return;
+  if (working) {
+    queryQueued = true;
+    return;
+  }
+  return run('正在更新筛选结果…', async () => {
+    await queryFirstPage();
+    if (focus) $('table').querySelector(focus)?.focus({ preventScroll: true });
+  }, true);
+}
+
+function openPage(nextPage) {
+  run('正在翻页…', async () => {
+    result = await callWorker('page', { offset: nextPage * PAGE_SIZE, limit: PAGE_SIZE });
+    page = nextPage;
+    drawTable();
+    showStatus('');
+  });
 }
 
 function drawTable() {
@@ -182,17 +260,17 @@ function drawTable() {
   rowHeader.scope = 'col';
   rowHeader.className = 'row-number';
   headerRow.append(rowHeader);
-  preview.columns.forEach((letter, column) => {
+  preview.columns.forEach((_, column) => {
     const th = node('th');
     th.scope = 'col';
     if (sort?.column === column) th.setAttribute('aria-sort', sort.direction === 1 ? 'ascending' : 'descending');
-    const controls = node('div');
-    controls.className = 'column-controls';
+    const columnControls = node('div');
+    columnControls.className = 'column-controls';
     const check = node('input');
     check.type = 'checkbox';
     check.checked = chosen.has(column);
     check.dataset.select = column;
-    check.setAttribute('aria-label', '选中 ' + letter + ' 列 ' + heading(column));
+    check.setAttribute('aria-label', '选中 ' + columnLabel(column));
     check.addEventListener('change', () => {
       if (check.checked && chosen.size === 3) {
         check.checked = false;
@@ -203,62 +281,134 @@ function drawTable() {
       else chosen.delete(column);
       updateButtons();
     });
-    const button = node('button', letter + ' · ' + heading(column) +
+    const button = node('button', columnLabel(column) +
       (sort?.column === column ? (sort.direction === 1 ? ' ↑' : ' ↓') : ''));
     button.type = 'button';
     button.dataset.sort = column;
     button.title = '按 ' + heading(column) + ' 排序';
     button.addEventListener('click', () => {
       sort = { column, direction: sort?.column === column ? -sort.direction : 1 };
-      updateView();
-      $('table').querySelector('[data-sort="' + column + '"]')?.focus({ preventScroll: true });
+      refreshQuery('[data-sort="' + column + '"]');
     });
-    controls.append(check, button);
-    th.append(controls);
+    columnControls.append(check, button);
+    th.append(columnControls);
     headerRow.append(th);
   });
   const body = node('tbody');
-  const offset = page * PAGE_SIZE;
-  const columns = preview.columns.map((_, column) => column);
-  for (const index of view.slice(offset, offset + PAGE_SIZE)) addTableRow(body, index, columns);
-  if (!view.length) {
+  for (const row of result.rows) addTableRow(body, row);
+  if (!result.count) {
     const empty = body.insertRow().insertCell();
     empty.colSpan = preview.columns.length + 1;
-    empty.textContent = '没有可显示的数据行。';
+    empty.textContent = '没有匹配的数据行。';
   }
   $('table').replaceChildren(head, body);
-  $('page-info').textContent = (view.length ? page + 1 : 0) + ' / ' + Math.ceil(view.length / PAGE_SIZE);
+  $('page-info').textContent = (result.count ? page + 1 : 0) + ' / ' + Math.ceil(result.count / PAGE_SIZE);
+  const offset = page * PAGE_SIZE;
+  const scope = !source.csv && preview.availableRows < preview.totalRows
+    ? ' · Excel 搜索、筛选和分析限前 ' + num(preview.availableRows) + ' 行预览'
+    : ' · 共 ' + num(dataTotal()) + ' 条数据';
   $('info').textContent =
-    (view.length ? '第 ' + (offset + 1).toLocaleString() + '–' + Math.min(offset + PAGE_SIZE, view.length).toLocaleString() + ' 行' : '0 行') +
-    ' / ' + view.length.toLocaleString() + ' 条匹配' +
-    (preview.rows.length < preview.totalRows || preview.columns.length < preview.totalColumns
-      ? ' · 大表预览 ' + preview.rows.length.toLocaleString() + ' / ' + preview.totalRows.toLocaleString() +
-        ' 行，' + preview.columns.length + ' / ' + preview.totalColumns + ' 列。搜索和分析限此预览。'
-      : ' · 共 ' + dataTotal().toLocaleString() + ' 条数据，' + preview.totalColumns + ' 列');
+    (result.count ? '第 ' + num(offset + 1) + '–' + num(offset + result.rows.length) + ' 行' : '0 行') +
+    ' / ' + num(result.count) + ' 条匹配' + scope +
+    (preview.columns.length < preview.totalColumns ? ' · 显示前 ' + num(preview.columns.length) +
+      ' / ' + num(preview.totalColumns) + ' 列' : ' · ' + num(preview.totalColumns) + ' 列');
+  updateExportSummary();
   updateButtons();
 }
 
-function addTableRow(body, index, columns) {
+function addTableRow(body, { number, cells }) {
   const row = body.insertRow();
-  const number = node('th', (preview.start + index + 1).toLocaleString());
-  number.scope = 'row';
-  number.className = 'row-number';
-  row.append(number);
-  for (const column of columns) {
+  const label = node('th', num(number));
+  label.scope = 'row';
+  label.className = 'row-number';
+  row.append(label);
+  for (const data of cells) {
     const cell = row.insertCell();
-    const value = preview.rows[index][column]?.[1] ?? '';
-    cell.textContent = value;
-    cell.title = value;
+    cell.textContent = data?.[1] ?? '';
+    cell.title = cell.textContent;
   }
 }
 
-function download(bytes, name, format) {
+function filterDescription(filter) {
+  const { column, kind, value, from, to } = filter;
+  const detail = value != null ? ' ' + value : from || to ? ' ' + (from || '不限') + ' – ' + (to || '不限') : '';
+  return heading(column) + ' ' + FILTER_LABELS[kind] + detail;
+}
+
+function renderFilters() {
+  const list = $('filter-list');
+  list.replaceChildren();
+  $('filter-count').textContent = filters.length ? '(' + filters.length + ')' : '';
+  filters.forEach((filter, index) => {
+    const caption = filterDescription(filter);
+    const button = node('button', caption + ' ×');
+    button.type = 'button';
+    button.className = 'button';
+    button.setAttribute('aria-label', '移除 ' + caption);
+    button.addEventListener('click', () => {
+      filters.splice(index, 1);
+      renderFilters();
+      refreshQuery();
+    });
+    list.append(button);
+  });
+}
+
+function configureFilter() {
+  const kind = $('filter-kind').value;
+  const text = kind === 'equals' || kind === 'contains';
+  const bounds = kind === 'number' || kind === 'date';
+  $('filter-text').hidden = !text;
+  $('filter-value').required = text;
+  for (const label of document.querySelectorAll('.filter-bound')) label.hidden = !bounds;
+  for (const id of ['filter-from', 'filter-to']) {
+    $(id).type = kind === 'date' ? 'date' : 'number';
+    $(id).value = '';
+  }
+}
+
+function addFilter(filter) {
+  if (working || !preview?.columns.length) return;
+  if (filters.some(saved => saved.column === filter.column && saved.kind === filter.kind &&
+    saved.value === filter.value && saved.from === filter.from && saved.to === filter.to)) return;
+  filters.push(filter);
+  renderFilters();
+  refreshQuery();
+}
+
+function viewQuality() {
+  const column = Number($('quality-column').value);
+  run('正在查看列体检…', async () => {
+    const stats = await callWorker('quality', { column });
+    const box = $('quality-summary');
+    box.replaceChildren(node('span', '当前 ' + num(stats.count) + ' 行 · ' + num(stats.distinct) + ' 个不同值'));
+    for (const [kind, label, count] of [
+      ['empty', '缺失', stats.missing], ['duplicate', '重复值所在行', stats.duplicateRows],
+      ['unique', '只出现一次的行', stats.uniqueRows],
+    ]) {
+      const button = node('button', label + ' ' + num(count));
+      button.className = 'button';
+      button.type = 'button';
+      button.dataset.show = count;
+      button.title = '筛出这些行';
+      button.addEventListener('click', () => {
+        addFilter({ column, kind });
+        $('filters').open = true;
+        document.querySelector('.table-frame').focus();
+      });
+      box.append(button);
+    }
+    showStatus('');
+  });
+}
+
+function download(data, name, format) {
   const mime = {
     csv: 'text/csv;charset=utf-8',
     xls: 'application/vnd.ms-excel',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   };
-  const url = URL.createObjectURL(new Blob([bytes], { type: mime[format] }));
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: mime[format] }));
   const link = node('a');
   link.href = url;
   link.download = name;
@@ -266,24 +416,43 @@ function download(bytes, name, format) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+function updateExportSummary() {
+  if (!source) return;
+  const matched = $('export-scope').value === 'matched';
+  const csv = $('format').value === 'csv';
+  let label;
+  if (matched) {
+    label = '当前结果 · ' + num(result.count) + ' 条数据' + (firstHeader() ? '，另含标题' : '') +
+      ' · ' + num(preview.totalColumns) + ' 列';
+  } else if (csv) {
+    label = '原始工作表「' + displayedSheet() + '」 · ' + num(preview.totalRows) + ' 行';
+  } else {
+    label = '原始工作簿 · ' + source.sheets.length + ' 张工作表';
+    if (source.sheetRows) label += ' · ' + num(Object.values(source.sheetRows).reduce((sum, rows) => sum + rows, 0)) + ' 行';
+  }
+  $('export-summary').textContent = label;
+}
+
 function exportFile() {
   const format = $('format').value;
-  const name = $('sheet').value;
+  const scope = $('export-scope').value;
+  const name = displayedSheet();
   run('正在转换…', async () => {
-    const { bytes, escaped } = await callWorker('export', { name, format });
+    const output = await callWorker('export', { name, format, scope, firstHeader: firstHeader(), types });
     const title = source.name.replace(/\.[^.]+$/, '');
-    const suffix = format === 'csv' && source.sheets.length > 1 ? ' - ' + name.replace(/[\\/:*?"<>|]/g, '_') : '';
-    download(bytes, title + suffix + '.' + format, format);
-    showStatus(format === 'csv'
-      ? '已导出工作表“' + name + '”的数据。' + (escaped ? ' 已为 ' + escaped + ' 个疑似公式的文本加前置单引号。' : '')
-      : '已导出 ' + source.sheets.length + ' 张工作表的数据和数字格式。');
+    const suffix = scope === 'matched' ? ' - 筛选'
+      : format === 'csv' && source.sheets.length > 1 ? ' - ' + name.replace(/[\\/:*?"<>|]/g, '_') : '';
+    download(output.blob ?? output.bytes, title + suffix + '.' + format, format);
+    const count = scope === 'matched' ? num(output.count) + ' 条匹配数据' : num(output.count) + ' 行';
+    showStatus('已导出 ' + count + '。' + (output.escaped ? ' 已为 ' + num(output.escaped) + ' 个疑似公式的文本加前置单引号。' : ''));
   });
 }
 
 function reportScope(count) {
-  return source.name + ' · ' + $('sheet').value + ' · ' + count.toLocaleString() + ' / ' +
-    dataTotal().toLocaleString() + ' 条数据' +
-    ($('search').value.trim() ? ' · 筛选：' + $('search').value.trim() : '');
+  const conditions = filters.map(filterDescription);
+  if (searchText()) conditions.unshift('全表搜索「' + searchText() + '」');
+  return source.name + ' · ' + displayedSheet() + ' · ' + num(count) + ' / ' + num(dataTotal()) + ' 条数据' +
+    (conditions.length ? ' · ' + conditions.join('；') : '');
 }
 
 function generateReport() {
@@ -291,31 +460,69 @@ function generateReport() {
     clearReport();
     const output = $('report-output');
     const columns = [...chosen].sort((a, b) => a - b);
-    const rows = view.map(index => columns.map(column => preview.rows[index][column]?.[0] ?? null));
+    const rows = await callWorker('report', { columns });
     output.hidden = false;
     try {
       await loadPlotly();
-      await renderReport(output, columns.map(heading), rows);
+      const columnTypes = columns.map(column => types[column] === 'text' ? 'category' : types[column]);
+      await renderReport(output, columns.map(heading), rows, columnTypes);
     } catch (error) {
       clearReport();
       throw error;
     }
     const scope = node('p', reportScope(rows.length));
     scope.className = 'report-scope';
-    output.prepend(scope);
+    output.querySelector('h2')?.after(scope);
     $('report-pdf').hidden = false;
     showStatus('分析报告已生成。');
     output.scrollIntoView({ block: 'start' });
   });
 }
 
-function tablePrintContent() {
+function pdfRange() {
+  const from = Number($('pdf-row-from').value);
+  const to = Number($('pdf-row-to').value);
+  const selected = $('pdf-columns').value === 'selected';
+  const left = Number($('pdf-col-from').value);
+  const right = Number($('pdf-col-to').value);
+  const columns = selected ? [...chosen].sort((a, b) => a - b)
+    : Array.from({ length: Math.max(0, right - left + 1) }, (_, index) => left + index);
+  const rowCount = to - from + 1;
+  const valid = Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to <= result.count &&
+    rowCount > 0 && rowCount <= PRINT_ROWS && columns.length > 0 && columns.length <= PRINT_COLUMNS &&
+    rowCount * columns.length <= 20000;
+  return { from, to, columns, rowCount, valid };
+}
+
+function updatePdfSummary() {
+  const { from, to, columns, rowCount, valid } = pdfRange();
+  for (const label of document.querySelectorAll('.pdf-column-range')) label.hidden = $('pdf-columns').value === 'selected';
+  $('pdf-print').disabled = !valid;
+  $('pdf-summary').textContent = valid
+    ? '第 ' + num(from) + '–' + num(to) + ' 行 · ' + num(rowCount) + ' / ' + num(result.count) + ' 条匹配 · ' + columns.length + ' 列'
+    : '请选择有效范围。单份 PDF 最多 2,000 行、24 列和 20,000 个单元格。';
+}
+
+function openPdfDialog() {
+  const limit = String(result.count);
+  $('pdf-row-from').max = limit;
+  $('pdf-row-to').max = limit;
+  $('pdf-row-from').value = 1;
+  $('pdf-row-to').value = Math.min(result.count, 500);
+  $('pdf-columns').querySelector('[value=selected]').disabled = !chosen.size;
+  $('pdf-columns').value = chosen.size ? 'selected' : 'range';
+  $('pdf-col-from').value = 0;
+  $('pdf-col-to').value = Math.min(preview.columns.length, 12) - 1;
+  updatePdfSummary();
+  $('pdf-dialog').showModal();
+}
+
+async function tablePrintContent({ from, to, rowCount, columns }) {
+  const rendered = await callWorker('page', { offset: from - 1, limit: rowCount, columns });
   const content = node('div');
-  const columns = chosen.size ? [...chosen].sort((a, b) => a - b) : preview.columns.slice(0, PRINT_COLUMNS).map((_, i) => i);
-  const rows = view.slice(0, PRINT_ROWS);
-  content.append(node('h1', $('sheet').value), node('p', reportScope(rows.length) + ' · 导出 ' +
-    columns.length + ' / ' + preview.totalColumns + ' 列' +
-    (rows.length < view.length ? ' · 仅保留匹配结果的前 ' + PRINT_ROWS + ' 行' : '')));
+  content.append(node('h1', displayedSheet()), node('p', reportScope(rendered.rows.length)),
+    node('p', '当前结果第 ' + num(from) + '–' + num(to) + ' 行，共 ' + num(rendered.count) +
+      ' 条匹配；本次打印 ' + columns.length + ' 列。'));
   const table = node('table');
   const head = table.createTHead().insertRow();
   for (const text of ['行', ...columns.map(heading)]) {
@@ -324,15 +531,15 @@ function tablePrintContent() {
     head.append(th);
   }
   const body = table.createTBody();
-  for (const index of rows) addTableRow(body, index, columns);
+  for (const row of rendered.rows) addTableRow(body, row);
   content.append(table);
   return content;
 }
 
-function printContent(kind) {
+function printContent(kind, range) {
   run('正在准备 PDF…', async () => {
     const printView = $('print-view');
-    const content = kind === 'table' ? tablePrintContent() : await getReportPrint($('report-output'));
+    const content = kind === 'table' ? await tablePrintContent(range) : await getReportPrint($('report-output'));
     printView.replaceChildren(content);
     printView.dataset.kind = kind;
     printView.hidden = false;
@@ -357,9 +564,13 @@ theme.addEventListener('change', () => {
 });
 $('choose-file').addEventListener('click', () => $('file').click());
 $('replace-file').addEventListener('click', () => $('file').click());
+let retryFile;
 $('file').addEventListener('change', event => {
   const file = event.target.files[0];
-  if (file) loadFile(file);
+  if (file) {
+    retryFile = file;
+    loadFile(file);
+  }
   event.target.value = '';
 });
 document.addEventListener('dragover', event => {
@@ -373,26 +584,70 @@ document.addEventListener('dragleave', event => {
 document.addEventListener('drop', event => {
   event.preventDefault();
   document.body.classList.remove('drag-active');
-  if (event.dataTransfer.files.length) loadFile(event.dataTransfer.files[0]);
+  if (!working && event.dataTransfer.files.length) {
+    retryFile = event.dataTransfer.files[0];
+    loadFile(retryFile);
+  }
 });
+$('csv-retry').addEventListener('click', () => loadFile(retryFile, true));
 $('sheet').addEventListener('change', () => run('正在载入工作表…', async () => {
-  setPreview(await callWorker('preview', { name: $('sheet').value }));
+  await setPreview(await callWorker('preview', { name: displayedSheet() }));
 }));
-$('encoding').addEventListener('change', () => loadFile());
-$('delimiter').addEventListener('change', () => loadFile());
+for (const id of ['encoding', 'delimiter']) $(id).addEventListener('change', () => {
+  if ($('csv-retry').hidden && source?.csv) loadFile();
+});
 $('first-header').addEventListener('change', () => {
-  clearReport();
-  updateView();
+  configureColumns(true);
+  refreshQuery();
 });
 $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(updateView, 120);
+  searchTimer = setTimeout(refreshQuery, 160);
   updateButtons();
 });
-$('prev').addEventListener('click', () => { page--; drawTable(); });
-$('next').addEventListener('click', () => { page++; drawTable(); });
+$('filter-kind').addEventListener('change', configureFilter);
+$('filter-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const column = Number($('filter-column').value);
+  const kind = $('filter-kind').value;
+  if (kind === 'number' || kind === 'date') {
+    const from = $('filter-from').value;
+    const to = $('filter-to').value;
+    if ((!from && !to) || (from && to && (kind === 'number' ? Number(from) > Number(to) : from > to))) {
+      showStatus('请填写有效的上下限，或只填其中一项。', true);
+      return;
+    }
+    addFilter({ column, kind, from, to });
+  } else if (kind === 'equals' || kind === 'contains') {
+    addFilter({ column, kind, value: $('filter-value').value });
+  } else {
+    addFilter({ column, kind });
+  }
+});
+$('quality-column').addEventListener('change', () => $('quality-summary').replaceChildren());
+$('quality-refresh').addEventListener('click', viewQuality);
+$('csv-type-column').addEventListener('change', () => { $('csv-type').value = types[$('csv-type-column').value] || ''; });
+$('csv-type').addEventListener('change', () => {
+  const column = $('csv-type-column').value;
+  if ($('csv-type').value) types[column] = $('csv-type').value;
+  else delete types[column];
+  refreshQuery();
+});
+$('prev').addEventListener('click', () => openPage(page - 1));
+$('next').addEventListener('click', () => openPage(page + 1));
+$('format').addEventListener('change', updateExportSummary);
+$('export-scope').addEventListener('change', () => { updateExportSummary(); updateButtons(); });
 $('convert').addEventListener('click', exportFile);
 $('report').addEventListener('click', generateReport);
-$('table-pdf').addEventListener('click', () => printContent('table'));
+$('table-pdf').addEventListener('click', openPdfDialog);
 $('report-pdf').addEventListener('click', () => printContent('report'));
+$('pdf-cancel').addEventListener('click', () => $('pdf-dialog').close());
+$('pdf-form').addEventListener('input', updatePdfSummary);
+$('pdf-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const range = pdfRange();
+  if (!range.valid) return;
+  $('pdf-dialog').close();
+  printContent('table', range);
+});
 updateButtons();
