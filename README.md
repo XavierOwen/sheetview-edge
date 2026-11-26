@@ -2,7 +2,9 @@
 
 在 Microsoft Edge 中打开 XLS、XLSX 和 CSV，按列筛选、查看数据质量、生成图表，再把当前结果转成数据文件或 PDF。解析、统计和绘图都在本机完成。
 
-[下载最新安装包](https://github.com/XavierOwen/sheetview-edge/releases/latest) · [个人网站项目页](https://xavierowen.github.io/projects/sheetview/)
+[在线体验](https://xavierowen.github.io/sheetview-edge/) · [下载离线版](https://github.com/XavierOwen/sheetview-edge/releases/latest) · [个人网站项目页](https://xavierowen.github.io/projects/sheetview/)
+
+表格在浏览器本地处理，不会上传。
 
 ## 断网安装
 
