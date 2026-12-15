@@ -3,7 +3,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const root = require('node:path').resolve(__dirname, '..');
-const context = vm.createContext({ TextDecoder, Uint8Array, ArrayBuffer, Error, Object, Math });
+const context = vm.createContext({ TextDecoder, Uint8Array, ArrayBuffer, Error, Math });
+// 模拟现场浏览器缺少 Object.hasOwn，覆盖自动识别和手动指定分隔符。
+vm.runInContext('delete Object.hasOwn', context);
 vm.runInContext(fs.readFileSync(root + '/csv-reader.js', 'utf8'), context);
 
 async function parse(text, options = {}) {
@@ -22,6 +24,7 @@ async function run() {
   assert.equal(basic.width, 3);
   assert.equal(basic.encoding, 'utf-8');
   assert.equal(basic.delimiter, ',');
+  await assert.rejects(() => parse('a,b\n1,2', { delimiter: 'constructor' }), /不支持所选分隔符/);
 
   const semicolon = await parse('a;b;c\n1;2;3\n');
   assert.equal(semicolon.delimiter, ';');

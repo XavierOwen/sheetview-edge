@@ -36,7 +36,7 @@ function inferCsvDelimiter(sample, requested) {
     const char = sample[i];
     if (char === '"') { if (quoted && sample[i + 1] === '"') i++; else quoted = !quoted; }
     else if (!quoted && (char === '\r' || char === '\n')) break;
-    else if (!quoted && Object.hasOwn(counts, char)) counts[char]++;
+    else if (!quoted && Object.prototype.hasOwnProperty.call(counts, char)) counts[char]++;
   }
   const [candidate, count] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
   return count ? candidate : ',';
@@ -45,7 +45,7 @@ function csvError(message, code) { const error = Error(message); if (code) error
 function checkAbort(signal) { if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError'); }
 function validateOptions(encoding, delimiter) {
   if (encoding !== 'auto' && !['utf-8', 'gb18030', 'utf-16le', 'utf-16be'].includes(encoding)) throw Error('不支持所选 CSV 编码。');
-  if (delimiter !== 'auto' && !Object.hasOwn(CSV_DELIMITERS, delimiter)) throw Error('不支持所选分隔符。');
+  if (delimiter !== 'auto' && !Object.prototype.hasOwnProperty.call(CSV_DELIMITERS, delimiter)) throw Error('不支持所选分隔符。');
 }
 async function readBytes(file, start, end, signal) {
   checkAbort(signal);
