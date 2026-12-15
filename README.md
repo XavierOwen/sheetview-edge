@@ -6,6 +6,8 @@
 
 表格在浏览器本地处理，不会上传。
 
+v0.6.1 修复了部分第三方软件生成的 Excel 文件只显示前几行的问题。Sheetview 根据实际单元格计算工作表范围。
+
 想自己写一个？从空文件夹做出能断网运行的 CSV 查看器。[从零制作浏览器扩展](docs/build-an-edge-extension.md) · [Sheetview 源码导读](docs/sheetview-source-guide.md) · [可直接加载的示例](examples/first-extension/)
 
 ## 断网安装

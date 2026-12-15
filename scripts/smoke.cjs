@@ -81,6 +81,27 @@ async function formatRoundTrips() {
   }
 }
 
+async function staleExcelDimensions() {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['标记'], ['第一条'], ['最后一条']]), '测试');
+  const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  const zip = XLSX.CFB.read(new Uint8Array(bytes), { type: 'array' });
+  const entry = XLSX.CFB.find(zip, '/xl/worksheets/sheet1.xml');
+  const xml = Buffer.from(entry.content).toString('utf8');
+  assert.match(xml, /<dimension ref="A1:A3"\/>/);
+  entry.content = new TextEncoder().encode(xml.replace('<dimension ref="A1:A3"/>', '<dimension ref="A1:A2"/>'));
+  entry.size = entry.content.length;
+  const source = Object.assign(new Blob([XLSX.CFB.write(zip, { fileType: 'zip', type: 'array' })]), { name: '过时范围.xlsx' });
+  const opened = await send('open', { source });
+  assert.equal(opened.preview.totalRows, 3);
+  const page = await send('query', { name: '测试', firstHeader: true, pageSize: 10 });
+  assert.equal(page.count, 2);
+  assert.equal(page.rows[1].cells[0][0], '最后一条');
+  const exported = await send('export', { name: '测试', format: 'xlsx', scope: 'source' });
+  const roundTrip = XLSX.read(exported.bytes, { type: 'array' });
+  assert.equal(roundTrip.Sheets['测试'].A3.v, '最后一条');
+}
+
 async function matchedScope() {
   const lines = ['id,group,measure,blank'];
   for (let i = 0; i < 1000; i++) lines.push(`id-${i},${i < 237 ? 'keep' : 'drop'},${i + 10},${i < 4 ? ' ' : ''}`);
@@ -149,6 +170,7 @@ async function searchesBeyondPreviousPreview() {
 
 (async () => {
   await formatRoundTrips();
+  await staleExcelDimensions();
   await matchedScope();
   await typedAndDatedCsv();
   await searchesBeyondPreviousPreview();

@@ -114,7 +114,8 @@ async function openFile({ source, encoding, delimiter }) {
     usedDelimiter = parsed.delimiter;
   } else {
     const bytes = new Uint8Array(await selectedFile.arrayBuffer());
-    nextWorkbook = XLSX.read(bytes, { type: 'array', dense: true, cellDates: true, cellNF: true, cellHTML: false, cellFormula: false });
+    // Some exporters write dimensions that stop before the last populated cell.
+    nextWorkbook = XLSX.read(bytes, { type: 'array', dense: true, cellDates: true, cellNF: true, cellHTML: false, cellFormula: false, nodim: true });
     if (!nextWorkbook.SheetNames.length) throw Error('文件内没有可读取的工作表。');
   }
 
