@@ -212,7 +212,8 @@ async function main() {
   await waitFor(async () => (await headerWidth()) === widthBefore, 'default column width was not restored');
   assert.equal(await evaluate('document.querySelectorAll("[data-sort]").length'), 5);
   await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 660, deviceScaleFactor: 1, mobile: false });
-  await waitFor(() => evaluate('document.documentElement.scrollWidth === 430'), 'narrow viewer should scroll only inside the table');
+  await waitFor(() => evaluate(`innerWidth === 430 &&
+    document.documentElement.scrollWidth === document.documentElement.clientWidth`), 'narrow viewer should scroll only inside the table');
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 800, deviceScaleFactor: 1, mobile: false });
 
   await evaluate(`(() => {
