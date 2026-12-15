@@ -1,5 +1,6 @@
 import { renderReport, getReportPrint, cleanupReport } from './report.js';
 import { openCsvSplit } from './splitter.js';
+import { setupDisplay } from './viewer-display.js';
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 80;
@@ -183,6 +184,7 @@ function loadFile(file, retry = false) {
 
 async function setPreview(data) {
   preview = data;
+  display.openSheet(JSON.stringify([source.name, source.size, activeFile?.lastModified, displayedSheet()]), preview.columns.length);
   sort = null;
   chosen = new Set();
   filters = [];
@@ -264,13 +266,14 @@ function openPage(nextPage) {
 }
 
 function drawTable() {
+  const columns = display.showing(preview.columns);
   const head = node('thead');
   const headerRow = head.insertRow();
   const rowHeader = node('th', '行');
   rowHeader.scope = 'col';
   rowHeader.className = 'row-number';
   headerRow.append(rowHeader);
-  preview.columns.forEach((_, column) => {
+  for (const column of columns) {
     const th = node('th');
     th.scope = 'col';
     if (sort?.column === column) th.setAttribute('aria-sort', sort.direction === 1 ? 'ascending' : 'descending');
@@ -301,17 +304,18 @@ function drawTable() {
       refreshQuery('[data-sort="' + column + '"]');
     });
     columnControls.append(check, button);
-    th.append(columnControls);
+    th.append(columnControls, display.columnGrip(column, columnLabel(column)));
     headerRow.append(th);
-  });
+  }
   const body = node('tbody');
-  for (const row of result.rows) addTableRow(body, row);
+  for (const row of result.rows) addTableRow(body, row, columns);
   if (!result.count) {
     const empty = body.insertRow().insertCell();
-    empty.colSpan = preview.columns.length + 1;
+    empty.colSpan = columns.length + 1;
     empty.textContent = '没有匹配的数据行。';
   }
   $('table').replaceChildren(head, body);
+  display.renderColumns(columns, preview.columns.map((_, index) => columnLabel(index)));
   $('page-info').textContent = (result.count ? page + 1 : 0) + ' / ' + Math.ceil(result.count / PAGE_SIZE);
   const offset = page * PAGE_SIZE;
   const scope = !source.csv && preview.availableRows < preview.totalRows
@@ -321,21 +325,26 @@ function drawTable() {
     (result.count ? '第 ' + num(offset + 1) + '–' + num(offset + result.rows.length) + ' 行' : '0 行') +
     ' / ' + num(result.count) + ' 条匹配' + scope +
     (preview.columns.length < preview.totalColumns ? ' · 显示前 ' + num(preview.columns.length) +
-      ' / ' + num(preview.totalColumns) + ' 列' : ' · ' + num(preview.totalColumns) + ' 列');
+      ' / ' + num(preview.totalColumns) + ' 列' : ' · ' + num(preview.totalColumns) + ' 列') +
+    (columns.length < preview.columns.length ? ' · 已隐藏 ' + num(preview.columns.length - columns.length) + ' 列' : '');
   updateExportSummary();
   updateButtons();
 }
 
-function addTableRow(body, { number, cells }) {
+function addTableRow(body, { number, cells }, columns) {
   const row = body.insertRow();
   const label = node('th', num(number));
   label.scope = 'row';
   label.className = 'row-number';
   row.append(label);
-  for (const data of cells) {
+  for (const data of columns ? columns.map(index => cells[index]) : cells) {
     const cell = row.insertCell();
     cell.textContent = data?.[1] ?? '';
     cell.title = cell.textContent;
+    if (columns) {
+      cell.dataset.dataCell = '';
+      cell.tabIndex = -1;
+    }
   }
 }
 
@@ -565,6 +574,7 @@ function printContent(kind, range) {
   });
 }
 
+const display = setupDisplay($, drawTable);
 const theme = $('theme');
 theme.value = localStorage.getItem('offline-table-theme') || 'system';
 document.documentElement.dataset.theme = theme.value;

@@ -52,6 +52,8 @@
         <label class="header-option"><input id="first-header" type="checkbox" checked>首行为标题</label>
         <div class="toolbar-spacer"></div>
         <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索表格" aria-label="搜索表格"></label>
+        <button id="display-settings" class="button" type="button">显示设置</button>
+        <button id="focus-view" class="button" type="button" aria-pressed="false">专注查看</button>
       </div>
 
       <div class="data-tools">
@@ -91,10 +93,11 @@
         </details>
       </div>
 
-      <div class="table-frame" role="region" aria-label="表格数据" tabindex="0">
+      <div id="table-frame" class="table-frame" role="region" aria-label="表格数据，方向键定位单元格，回车查看完整内容" tabindex="0">
         <table id="table"><thead></thead><tbody></tbody></table>
       </div>
       <div class="table-footer"><span id="info" role="status" aria-live="polite"></span><div class="pagination"><button id="prev" class="icon-button" type="button" aria-label="上一页">←</button><span id="page-info"></span><button id="next" class="icon-button" type="button" aria-label="下一页">→</button></div></div>
+      <button id="table-height" class="table-height" type="button" aria-label="调整表格高度，上下键微调，回车恢复自动高度" title="拖动调整高度，双击恢复自动"></button>
 
       <div class="bottom-tools">
         <div class="convert-tools"><span class="tool-title">转换为</span><label class="visually-hidden" for="format">导出格式</label><select id="format"><option value="xlsx">XLSX 工作簿</option><option value="xls">XLS 工作簿</option><option value="csv">CSV 文本</option></select><label class="visually-hidden" for="export-scope">导出范围</label><select id="export-scope"><option value="source">原始数据</option><option value="matched">当前结果</option></select><button id="convert" class="button button-subtle" type="button">下载</button></div>
@@ -107,6 +110,39 @@
       <div class="report-export"><button id="report-pdf" class="button button-subtle" type="button" hidden>导出报告 PDF</button></div>
     </section>
   </main>
+  <dialog id="display-dialog" aria-labelledby="display-title">
+    <h2 id="display-title">显示设置</h2>
+    <div class="display-fields">
+      <label>界面字体 <select id="ui-font"></select></label>
+      <label>界面字号 <select id="ui-size"></select></label>
+      <label>数据字体 <select id="data-font"></select></label>
+      <label>数据字号 <select id="data-size"></select></label>
+      <label>行距 <select id="row-density"><option value="compact">紧凑</option><option value="standard">标准</option><option value="spacious">宽松</option></select></label>
+      <label>冻结数据列 <select id="freeze-columns"><option value="0">0 列</option><option value="1">前 1 列</option><option value="2">前 2 列</option><option value="3">前 3 列</option></select></label>
+    </div>
+    <div class="inline-form display-toggles">
+      <label><input id="wrap-cells" type="checkbox">自动换行</label>
+      <label><input id="crosshair" type="checkbox">十字高亮</label>
+      <button id="fit-columns" class="button" type="button" title="按表头和当前页数据调整">适配所有可见列宽</button>
+    </div>
+    <details>
+      <summary>选择可见列</summary>
+      <fieldset id="visible-columns"><legend>当前工作表</legend><div id="column-choices"></div></fieldset>
+    </details>
+    <div class="dialog-actions">
+      <button id="reset-display" class="button" type="button">恢复默认</button>
+      <form method="dialog"><button class="button button-primary">完成</button></form>
+    </div>
+  </dialog>
+  <dialog id="cell-dialog" aria-labelledby="cell-title">
+    <h2 id="cell-title">单元格内容</h2>
+    <textarea id="cell-text" rows="7" readonly aria-label="单元格完整内容"></textarea>
+    <p id="copy-status" class="field-hint" role="status"></p>
+    <div class="dialog-actions">
+      <form method="dialog"><button class="button">关闭</button></form>
+      <button id="copy-cell" class="button button-primary" type="button">复制</button>
+    </div>
+  </dialog>
   <dialog id="split-dialog" aria-labelledby="split-title">
     <form id="split-form">
       <h2 id="split-title">拆分 CSV</h2>

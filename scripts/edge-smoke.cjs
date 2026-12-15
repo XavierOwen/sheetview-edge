@@ -121,16 +121,99 @@ async function main() {
   for (let i = 1; i <= 300; i++) {
     csvRows.push(String(i).padStart(4, '0') + ',' + i + ',' + (i + 1) + ',' + (i + 2) + ',' + (i <= 237 ? 'keep' : 'skip'));
   }
-  await evaluate(`(() => {
+  const openCsv = () => evaluate(`(() => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File([${JSON.stringify(csvRows.join('\n'))}], 'edge-smoke.csv', { type: 'text/csv' }));
+    transfer.items.add(new File([${JSON.stringify(csvRows.join('\n'))}], 'edge-smoke.csv', { type: 'text/csv', lastModified: 0 }));
     const input = document.querySelector('#file');
     input.files = transfer.files;
     input.dispatchEvent(new Event('change'));
   })()`);
+  await openCsv();
   await waitFor(() => evaluate('document.querySelector("#workspace")?.hidden === false'), 'CSV did not load').catch(async error => { throw Error(error.message + ' ' + await evaluate('JSON.stringify({status: document.querySelector("#status")?.textContent, workspace: document.querySelector("#workspace")?.hidden})')); });
   await waitFor(() => evaluate('document.querySelectorAll("#table tbody tr").length === 80'), 'CSV rows did not render');
   assert.equal(await evaluate('document.querySelector("#table tbody tr td")?.textContent'), '0001', 'CSV identifiers must preserve leading zeros');
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 800, deviceScaleFactor: 1, mobile: false });
+  const frameHeight = 'document.querySelector("#table-frame").clientHeight';
+  await waitFor(() => evaluate('document.querySelector("#table-frame").clientWidth > 1300'), 'table did not expand to the window');
+  await waitFor(async () => (await evaluate(frameHeight)) > 300, 'table height did not settle');
+  const normalHeight = await evaluate(frameHeight);
+  await evaluate('document.querySelector("#focus-view").click()');
+  const focusedHeight = await waitFor(async () => {
+    const height = await evaluate(frameHeight);
+    return height > normalHeight && height;
+  }, 'focus mode should give more height to the table');
+  await evaluate(`document.querySelector('#table-height').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))`);
+  await waitFor(async () => (await evaluate(frameHeight)) === focusedHeight - 10, 'table height should adjust with the keyboard');
+  await evaluate('document.querySelector("#table-height").click()');
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))');
+  assert.equal(await evaluate('document.querySelector("#focus-view").getAttribute("aria-pressed")'), 'false');
+
+  await evaluate(`(() => {
+    document.querySelector('#display-settings').click();
+    const set = (id, value) => {
+      const control = document.getElementById(id);
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+    };
+    set('ui-size', '17');
+    set('data-size', '19');
+    set('data-font', 'mono');
+    set('row-density', 'compact');
+    set('freeze-columns', '2');
+    document.querySelector('#wrap-cells').click();
+    document.querySelector('[data-column="1"]').click();
+    document.querySelector('#display-dialog').close();
+  })()`);
+  await waitFor(() => evaluate('getComputedStyle(document.body).fontSize === "17px" && getComputedStyle(document.querySelector("#table")).fontSize === "19px"'), 'independent font sizes did not apply');
+  assert.deepEqual(await evaluate(`[
+    getComputedStyle(document.body).fontSize,
+    getComputedStyle(document.querySelector('#table')).fontSize,
+    getComputedStyle(document.querySelector('#table td')).whiteSpace,
+    document.querySelector('#table').dataset.frozen,
+    Array.from(document.querySelectorAll('[data-sort]'), button => button.dataset.sort),
+    JSON.parse(localStorage.getItem('sheetview-column-layouts'))[0].hidden
+  ]`), ['17px', '19px', 'pre-wrap', '2', ['0','2','3','4'], [1]]);
+  assert.match(await evaluate('getComputedStyle(document.querySelector("#table")).fontFamily'), /Consolas/);
+  const headerWidth = () => evaluate('document.querySelector("#table thead th:nth-child(2)").offsetWidth');
+  const widthBefore = await headerWidth();
+  const gripPoint = await evaluate(`(() => {
+    const bounds = document.querySelector('.column-grip').getBoundingClientRect();
+    return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+  })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...gripPoint });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...gripPoint });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x: gripPoint.x + 38, y: gripPoint.y });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x: gripPoint.x + 38, y: gripPoint.y });
+  await waitFor(async () => (await headerWidth()) === widthBefore + 38, 'dragging the column border did not resize the column');
+  await evaluate(`document.querySelector('#table tbody td').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+  assert.equal(await evaluate('document.querySelectorAll("#table tbody .cross-column").length'), 80);
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(() => evaluate('document.querySelector("#table tbody td").textContent === "0081"'), 'next page did not load');
+  assert.equal(await headerWidth(), widthBefore + 38, 'width was lost during pagination');
+  await evaluate(`document.querySelector('#table tbody td').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+  assert.equal(await evaluate('document.querySelector("#cell-text").value'), '0081');
+  await evaluate(`document.querySelector('#copy-cell').click()`);
+  await waitFor(() => evaluate('document.querySelector("#copy-status").textContent.length > 0'), 'copy had no feedback');
+  assert.equal(await evaluate('document.querySelector("#copy-status").textContent'), '已复制。');
+  await evaluate('document.querySelector("#cell-dialog").close()');
+  await send('Page.reload');
+  await waitFor(() => evaluate('document.querySelector("#report")?.disabled === true && !!document.querySelector("[data-sort]") === false'), 'reloaded viewer did not initialize');
+  await openCsv();
+  await waitFor(() => evaluate('document.querySelector("#table tbody td")?.textContent === "0001"'), 'file did not reopen');
+  await waitFor(async () => (await headerWidth()) === widthBefore + 38, 'saved column width was not restored');
+  assert.equal(await evaluate('document.querySelectorAll("[data-sort]").length'), 4);
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#table")).fontSize'), '19px');
+  await evaluate(`
+    document.querySelector('#display-settings').click();
+    document.querySelector('#fit-columns').click();
+    document.querySelector('#reset-display').click();
+    document.querySelector('#display-dialog').close();`);
+  await waitFor(async () => (await headerWidth()) === widthBefore, 'default column width was not restored');
+  assert.equal(await evaluate('document.querySelectorAll("[data-sort]").length'), 5);
+  await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 660, deviceScaleFactor: 1, mobile: false });
+  await waitFor(() => evaluate('document.documentElement.scrollWidth === 430'), 'narrow viewer should scroll only inside the table');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 800, deviceScaleFactor: 1, mobile: false });
 
   await evaluate(`(() => {
     document.querySelector('#filter-column').value = '4';
@@ -139,6 +222,11 @@ async function main() {
     document.querySelector('#filter-add').click();
   })()`);
   await waitFor(() => evaluate('document.querySelector("#info").textContent.includes("237 条匹配")'), 'filter did not return exactly 237 matching rows');
+
+  await evaluate(`document.querySelector('#display-settings').click();
+    document.querySelector('[data-column="4"]').click();
+    document.querySelector('#display-dialog').close();`);
+  assert.equal(await evaluate('document.querySelectorAll("[data-sort]").length'), 4);
 
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: profile });
   await evaluate(`(() => {
@@ -182,7 +270,7 @@ async function main() {
   await makePdf('table');
 
   assert.deepEqual(failures, [], 'Browser errors or unexpected network requests occurred');
-  console.log('Edge offline smoke passed. CSV filter (237 rows), matched export, 3D chart, report PDF, table PDF.');
+  console.log('Edge offline smoke passed. Table display controls, CSV filter (237 rows), matched export, 3D chart, report PDF, table PDF.');
 }
 
 main().catch(error => {
